@@ -3,15 +3,17 @@ import { api } from '../api.js';
 import { setUser } from '../state.js';
 import { navigate } from '../router.js';
 import { field } from '../components.js';
+import { getContent } from '../content.js';
 
 export default async function auth({ query }) {
   const join = query.mode === 'join';
+  const c = await getContent();
   return {
     title: join ? 'Créer un compte' : 'Connexion',
     view: html`
       <section class="narrow">
-        <h1 class="h1">${join ? 'Créer votre compte' : 'Content de vous revoir'}</h1>
-        <p class="lead">${join ? 'Un compte, plusieurs équipes. Vous pouvez créer la vôtre ou rejoindre celle d\'un autre créateur.' : 'Connectez-vous pour retrouver vos équipes.'}</p>
+        <h1 class="h1">${join ? c['auth.join.title'] : c['auth.login.title']}</h1>
+        <p class="lead">${join ? c['auth.join.lead'] : c['auth.login.lead']}</p>
         <form id="f" class="form" novalidate>
           ${join
             ? html`${field('Adresse e-mail', html`<input class="input" name="email" type="email" autocomplete="email" required>`)}

@@ -46,6 +46,7 @@ function sideHtml() {
       <nav class="side__nav" aria-label="Navigation principale">
         ${items.map(([k, label, href]) => html`<a href="${href}" ${p.startsWith(href) ? raw('aria-current="page"') : ''}>${I[k]}<span>${label}</span></a>`)}
       </nav>
+      ${state.user.admin ? html`<a class="side__admin" href="/admin">Administration</a>` : ''}
       <a class="side__user" href="/settings" aria-label="Mon compte">${avatar(u, 32)}<span><b>${u.name}</b><i>@${u.username}</i></span></a>
     </aside>`;
 }
@@ -56,7 +57,7 @@ function topHtml() {
     <header class="top">
       <a class="brand" href="/" aria-label="Motio Team">${mark(26)}<span>Motio</span></a>
       <nav>
-        ${u ? html`<a href="/teams">Équipes${state.invites ? html`<i class="pip" title="Invitation en attente"></i>` : ''}</a><a href="/settings">Paramètres</a>`
+        ${u ? html`${u.admin ? html`<a href="/admin">Admin</a>` : ''}<a href="/teams">Équipes${state.invites ? html`<i class="pip" title="Invitation en attente"></i>` : ''}</a><a href="/settings">Paramètres</a>`
             : html`<a href="/auth">Se connecter</a><a class="btn btn--sm" href="/auth?mode=join">Créer un compte</a>`}
       </nav>
     </header>`;

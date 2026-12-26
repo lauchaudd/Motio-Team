@@ -4,11 +4,16 @@ const crypto = require('crypto');
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('./db');
+const { FIELDS, BY_KEY } = require('./content');
 
 const PROD = process.env.NODE_ENV === 'production';
 const PORT = process.env.PORT || 3000;
 const SESSION_DAYS = 30;
 const PERMS = ['missions.manage', 'tasks.manage', 'finance.view', 'finance.manage', 'members.manage'];
+const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || 'lauchaudd').toLowerCase();
+// Mot de passe INITIAL du compte admin : le changement est exigé à la première connexion.
+// Surchargez-le avec la variable d'environnement ADMIN_INITIAL_PASSWORD avant le premier déploiement.
+const ADMIN_INITIAL_PASSWORD = process.env.ADMIN_INITIAL_PASSWORD || 'Motio-Admin#2026-ChangeMe';
 const MISSION_STATUS = ['pending', 'accepted', 'in_progress', 'delivered', 'done'];
 
 const app = express();
@@ -74,7 +79,8 @@ app.use((req, res, next) => {
 });
 const auth = (req, res, next) => (req.user ? next() : fail(res, 401, 'Veuillez vous connecter.'));
 
-const selfUser = (u) => ({ id: u.id, email: u.email, username: u.username, name: u.name, avatar: u.avatar });
+const isAdmin = (u) => !!u && u.username.toLowerCase() === ADMIN_USERNAME;
+const selfUser = (u) => ({ id: u.id, email: u.email, username: u.username, name: u.name, avatar: u.avatar, admin: isAdmin(u), mustChange: isAdmin(u) && !!u.must_change });
 const getUser = (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id);
 const checkAvatar = (a) => /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/.test(a) && a.length <= 600000;
 
@@ -139,10 +145,54 @@ app.post('/api/me/password', auth, limit(10, 3600e3), wrap(async (req, res) => {
   const { current, next } = req.body;
   if (typeof next !== 'string' || next.length < 10) return fail(res, 400, 'Le nouveau mot de passe doit contenir au moins 10 caractères.');
   if (!(await bcrypt.compare(String(current || ''), req.user.password_hash))) return fail(res, 403, 'Le mot de passe actuel est incorrect.');
-  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await bcrypt.hash(next, 11), req.user.id);
+  if (next === ADMIN_INITIAL_PASSWORD) return fail(res, 400, 'Choisissez un mot de passe différent du mot de passe initial.');
+  db.prepare('UPDATE users SET password_hash = ?, must_change = 0 WHERE id = ?').run(await bcrypt.hash(next, 11), req.user.id);
   db.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').run(req.user.id, req.token);
   res.json({ ok: true });
 }));
+
+
+/* ───────── contenu du site + administration ───────── */
+const contentMap = () => {
+  const rows = Object.fromEntries(db.prepare('SELECT key, value FROM site_content').all().map((r) => [r.key, r.value]));
+  return Object.fromEntries(FIELDS.map((x) => [x.key, rows[x.key] ?? x.def]));
+};
+app.get('/api/content', (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.json({ content: contentMap() }); });
+
+// L'espace admin n'existe (404) que pour le compte administrateur, et seulement une fois le mot de passe initial changé.
+const adminOnly = (req, res, next) => {
+  if (!isAdmin(req.user)) return fail(res, 404, 'Ressource introuvable.');
+  if (req.user.must_change) return res.status(403).json({ error: 'Changez d\'abord votre mot de passe initial.', code: 'must_change' });
+  next();
+};
+app.get('/api/admin/content', auth, adminOnly, (req, res) => {
+  const cur = contentMap();
+  res.json({ fields: FIELDS.map((x) => ({ key: x.key, section: x.section, label: x.label, long: x.long, max: x.max, def: x.def, value: cur[x.key] })) });
+});
+app.put('/api/admin/content', auth, adminOnly, (req, res) => {
+  const values = req.body && typeof req.body.values === 'object' && req.body.values ? req.body.values : null;
+  if (!values) return fail(res, 400, 'Aucune modification reçue.');
+  const up = db.prepare("INSERT INTO site_content (key, value, updated_at) VALUES (?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at");
+  const del = db.prepare('DELETE FROM site_content WHERE key = ?');
+  tx(() => {
+    for (const [key, raw] of Object.entries(values)) {
+      const f = BY_KEY[key];
+      if (!f || typeof raw !== 'string') continue;
+      const v = raw.trim().slice(0, f.max);
+      if (!v || v === f.def) del.run(key); else up.run(key, v);
+    }
+  });
+  res.json({ ok: true });
+});
+
+// Création du compte admin au démarrage s'il n'existe pas encore.
+(() => {
+  if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(ADMIN_USERNAME)) return;
+  const hash = bcrypt.hashSync(ADMIN_INITIAL_PASSWORD, 11);
+  const email = (process.env.ADMIN_EMAIL || `${ADMIN_USERNAME}@motio.team`).toLowerCase();
+  try { db.prepare('INSERT INTO users (email, username, password_hash, name, must_change) VALUES (?,?,?,?,1)').run(email, ADMIN_USERNAME, hash, 'Administrateur'); console.log(`Compte admin « ${ADMIN_USERNAME} » créé : changement du mot de passe exigé à la première connexion.`); }
+  catch (e) { console.error('Création du compte admin impossible :', e.message); }
+})();
 
 /* ───────── teams & invitations (niveau compte) ───────── */
 app.get('/api/teams', auth, (req, res) => {

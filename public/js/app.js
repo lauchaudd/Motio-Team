@@ -16,6 +16,7 @@ route('/t/:tid/team', lazy('team'), { name: 'team', auth: true });
 route('/t/:tid/team/:uid', lazy('member'), { name: 'member', auth: true });
 route('/t/:tid/todos', lazy('todos'), { name: 'todos', auth: true });
 route('/t/:tid/deliveries', lazy('deliveries'), { name: 'deliveries', auth: true });
+route('/admin', lazy('admin'), { name: 'admin', auth: true });
 route('/404', lazy('notfound'), { name: 'notfound' });
 
 (async () => {

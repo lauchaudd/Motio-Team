@@ -116,11 +116,22 @@ CREATE TABLE IF NOT EXISTS finance_entries (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS site_content (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_mem_user ON memberships(user_id);
 CREATE INDEX IF NOT EXISTS idx_missions_team ON missions(team_id, status);
 CREATE INDEX IF NOT EXISTS idx_tasks_list ON tasks(list_id);
 CREATE INDEX IF NOT EXISTS idx_fin_team ON finance_entries(team_id, entry_date);
 CREATE INDEX IF NOT EXISTS idx_deliv_mission ON deliveries(mission_id);
 `);
+
+// Migration : colonne imposant le changement du mot de passe initial (compte admin)
+if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'must_change')) {
+  db.exec('ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0');
+}
 
 module.exports = db;
